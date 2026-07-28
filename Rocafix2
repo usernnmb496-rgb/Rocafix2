@@ -1,0 +1,989 @@
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local CoreGui = game:GetService("CoreGui")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+local PS = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local R = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = workspace
+local Player = PS.LocalPlayer
+local Camera = Workspace.CurrentCamera
+local mouse = Player:GetMouse()
+
+-- ============================================
+-- Part 2: Load Library and UI
+-- ============================================
+
+loadstring(game:HttpGet('https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source'))()
+local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
+local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
+local Options = Library.Options
+local Toggles = Library.Toggles
+
+Library.ForceCheckbox = false
+
+-- ============================================
+-- Part 3: Create Main Window
+-- ============================================
+
+local Window = Library:CreateWindow({
+    Title = "Recafix Client",
+    Footer = "Recafix Client v1.0",
+    NotifySide = "Right",
+    ShowCustomCursor = true,
+})
+
+local Tabs = {
+    Defense = Window:AddTab("defense", "shield"),
+    Target = Window:AddTab("target", "crosshair"),
+    Grab = Window:AddTab("grab", "hand"),
+    Player = Window:AddTab("player", "user"),
+    Misc = Window:AddTab("misc", "layers"),
+    Build = Window:AddTab("build", "box"),
+    Fun = Window:AddTab("fun", "smile"),
+    Keybinds = Window:AddTab("keybinds", "keyboard"),
+    Notifications = Window:AddTab("notifications", "bell"),
+    Auras = Window:AddTab("auras", "sparkles"),
+    ["UI Settings"] = Window:AddTab("UI Settings", "settings")
+}
+
+-- ============================================
+-- Part 4: Helper Functions
+-- ============================================
+
+local function notify(title, content, duration)
+    Library:Notify({
+        Title = title or "Notification",
+        Description = content or "",
+        Time = duration or 5,
+    })
+end
+
+local function ResetPlayer(plr)
+    if plr and plr.Character then
+        plr.Character:BreakJoints()
+    end
+end
+
+local function mouse1press()
+    mouse1click()
+end
+
+local function getPlayerList()
+    local list = {}
+    for _, plr in ipairs(PS:GetPlayers()) do
+        if plr ~= Player then
+            table.insert(list, plr.DisplayName .. " (" .. plr.Name .. ")")
+        end
+    end
+    return list
+end
+
+local function getPlayerFromSelection(selection)
+    if not selection then return nil end
+    local username = selection:match("%((.-)%)")
+    if username then
+        return PS:FindFirstChild(username)
+    end
+    return nil
+end
+
+local function IsRagdolled(hum)
+    local r = hum and hum:FindFirstChild("Ragdolled")
+    return r ~= nil and r.Value == true
+end
+
+local selectedKickPlayer = nil
+local kickLoopEnabled = false
+local kickLoopConnection = nil
+
+-- ============================================
+-- Part 5: Anti-Gucci Functions
+-- ============================================
+
+local antiGucciConnection
+local safePosition
+local restoreFrames = 0
+
+local function spawnBlobman()
+    local args = {
+        [1] = "CreatureBlobman",
+        [2] = CFrame.new(0, 5000000, 0),
+        [3] = Vector3.new(0, 60, 0)
+    }
+    pcall(function()
+        ReplicatedStorage.MenuToys.SpawnToyRemoteFunction:InvokeServer(unpack(args))
+    end)
+    local folder = Workspace:WaitForChild(Player.Name .. "SpawnedInToys", 5)
+    if folder and folder:FindFirstChild("CreatureBlobman") then
+        local blob = folder.CreatureBlobman
+        if blob:FindFirstChild("Head") then
+            blob.Head.CFrame = CFrame.new(0, 50000, 0)
+            blob.Head.Anchored = true
+        end
+        notify("Success", "Blobman Spawned!", 3)
+    end
+end
+
+local function startAntiGucci()
+    local character = Player.Character or Player.CharacterAdded:Wait()
+    local humanoid = character:WaitForChild("Humanoid")
+    local rootPart = character:WaitForChild("HumanoidRootPart")
+    safePosition = rootPart.Position
+    local folder = Workspace:FindFirstChild(Player.Name .. "SpawnedInToys")
+    local blob = folder and folder:FindFirstChild("CreatureBlobman")
+    local seat = blob and blob:FindFirstChild("VehicleSeat")
+    if not blob then
+        spawnBlobman()
+        task.wait(1)
+        folder = Workspace:FindFirstChild(Player.Name .. "SpawnedInToys")
+        blob = folder and folder:FindFirstChild("CreatureBlobman")
+        seat = blob and blob:FindFirstChild("VehicleSeat")
+    end
+    if seat and seat:IsA("VehicleSeat") then
+        rootPart.CFrame = seat.CFrame + Vector3.new(0, 2, 0)
+        seat:Sit(humanoid)
+    end
+    humanoid:GetPropertyChangedSignal("Jump"):Connect(function()
+        if humanoid.Jump and humanoid.Sit then
+            restoreFrames = 15
+            safePosition = rootPart.Position
+        end
+    end)
+    if antiGucciConnection then
+        antiGucciConnection:Disconnect()
+    end
+    antiGucciConnection = R.Heartbeat:Connect(function()
+        if not rootPart or not humanoid then return end
+        ReplicatedStorage.CharacterEvents.RagdollRemote:FireServer(rootPart, 0)
+        if restoreFrames > 0 then
+            rootPart.CFrame = CFrame.new(safePosition)
+            restoreFrames = restoreFrames - 1
+        end
+    end)
+    task.spawn(function()
+        while humanoid.Sit do
+            task.wait(1)
+        end
+        task.wait(0.5)
+        rootPart.CFrame = CFrame.new(safePosition)
+    end)
+end
+
+local function stopAntiGucci()
+    if antiGucciConnection then
+        antiGucciConnection:Disconnect()
+        antiGucciConnection = nil
+    end
+    local blobFolder = Workspace:FindFirstChild(Player.Name .. "SpawnedInToys")
+    if blobFolder and blobFolder:FindFirstChild("CreatureBlobman") then
+        blobFolder.CreatureBlobman:Destroy()
+    end
+end
+
+-- ============================================
+-- Part 6: Anti-Gucci (Train) Functions
+-- ============================================
+
+local antiGucciConnectionTrain
+local safePositionTrain
+local restoreFramesTrain = 0
+local autoGucciActive = false
+local autoGucciActiveTrain = false
+
+local function startAntiGucciTrain()
+    local character = Player.Character or Player.CharacterAdded:Wait()
+    local humanoid = character:WaitForChild("Humanoid")
+    local rootPart = character:WaitForChild("HumanoidRootPart")
+    safePositionTrain = rootPart.Position
+    local folder = workspace.Map.AlwaysHereTweenedObjects
+    local train = folder and folder:FindFirstChild("Train")
+    local seat
+    if train then
+        for _, d in ipairs(train:GetDescendants()) do
+            if d:IsA("Seat") then
+                seat = d
+                break
+            end
+        end
+    end
+    if seat then
+        rootPart.CFrame = seat.CFrame + Vector3.new(0, 2, 0)
+        seat:Sit(humanoid)
+    end
+    humanoid:GetPropertyChangedSignal("Jump"):Connect(function()
+        if humanoid.Jump and humanoid.Sit then
+            restoreFramesTrain = 15
+            safePositionTrain = rootPart.Position
+        end
+    end)
+    if antiGucciConnectionTrain then
+        antiGucciConnectionTrain:Disconnect()
+    end
+    antiGucciConnectionTrain = R.Heartbeat:Connect(function()
+        if not rootPart or not humanoid then return end
+        ReplicatedStorage.CharacterEvents.RagdollRemote:FireServer(rootPart, 0)
+        if restoreFramesTrain > 0 then
+            rootPart.CFrame = CFrame.new(safePositionTrain)
+            restoreFramesTrain = restoreFramesTrain - 1
+        end
+    end)
+    task.spawn(function()
+        while humanoid.Sit do
+            task.wait(1)
+        end
+        task.wait(0.5)
+        rootPart.CFrame = CFrame.new(safePositionTrain)
+    end)
+end
+
+local function stopAntiGucciTrain()
+    if antiGucciConnectionTrain then
+        antiGucciConnectionTrain:Disconnect()
+        antiGucciConnectionTrain = nil
+    end
+    local trainFolder = workspace.Map.AlwaysHereTweenedObjects
+    if trainFolder and trainFolder:FindFirstChild("Train") then
+        ResetPlayer(game.Players.LocalPlayer)
+    end
+end
+
+-- ============================================
+-- Part 7: Paint Functions
+-- ============================================
+
+local paintPartsBackup = {}
+local paintConnections = {}
+
+local function deleteAllPaintParts()
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("BasePart") and obj.Name == "PaintPlayerPart" then
+            local clone = obj:Clone()
+            clone.Archivable = true
+            paintPartsBackup[obj:GetDebugId()] = {
+                clone = clone,
+                parent = obj.Parent
+            }
+            obj:Destroy()
+        end
+    end
+end
+
+local function restorePaintParts()
+    for _, data in pairs(paintPartsBackup) do
+        if data.clone and data.parent then
+            data.clone.Parent = data.parent
+        end
+    end
+    paintPartsBackup = {}
+end
+
+local function watchNewPaintParts()
+    table.insert(paintConnections, Workspace.DescendantAdded:Connect(function(obj)
+        if obj:IsA("BasePart") and obj.Name == "PaintPlayerPart" then
+            task.defer(function()
+                if obj and obj.Parent then
+                    local clone = obj:Clone()
+                    clone.Archivable = true
+                    paintPartsBackup[obj:GetDebugId()] = {
+                        clone = clone,
+                        parent = obj.Parent
+                    }
+                    obj:Destroy()
+                end
+            end)
+        end
+    end))
+end
+
+local function disconnectWatchers()
+    for _, conn in ipairs(paintConnections) do
+        if conn.Connected then
+            conn:Disconnect()
+        end
+    end
+    paintConnections = {}
+end
+
+local function setTouchQuery(state)
+    local char = Workspace:FindFirstChild(Player.Name)
+    if not char then return end
+    for _, v in ipairs(char:GetChildren()) do
+        if v:IsA("Part") or v:IsA("BasePart") then
+            v.CanTouch = state
+            v.CanQuery = state
+        end
+    end
+end
+
+-- ============================================
+-- Part 8: Anti-Grab Variables
+-- ============================================
+
+local antiGrabExplosionConn, antiGrabHeldConn, antiGrabStruggleConn, antiGrabHumConn, antiGrabAnchorConn
+local antiGrabRootCF, antiGrabRootPos, antiGrabHardFreeze = nil, nil, false
+local autoStruggleConn = nil
+
+local function antiGrabUnfreeze(char)
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        hrp.Anchored = false
+        if hrp:FindFirstChild("FreezeJoint") then
+            hrp.FreezeJoint:Destroy()
+        end
+    end
+    antiGrabHardFreeze = false
+    if antiGrabAnchorConn then
+        antiGrabAnchorConn:Disconnect()
+        antiGrabAnchorConn = nil
+    end
+end
+
+local function antiGrabFreezeInPlace(char)
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    antiGrabRootCF = hrp.CFrame
+    antiGrabRootPos = hrp.Position
+    antiGrabHardFreeze = true
+    if not hrp:FindFirstChild("FreezeJoint") then
+        local align = Instance.new("AlignPosition")
+        align.Name = "FreezeJoint"
+        align.Mode = Enum.PositionAlignmentMode.OneAttachment
+        align.MaxForce = 1e6
+        align.MaxVelocity = 0
+        align.Responsiveness = 200
+        local att = Instance.new("Attachment", hrp)
+        align.Attachment0 = att
+        align.Position = antiGrabRootPos
+        align.Parent = hrp
+    end
+    antiGrabAnchorConn = R.Heartbeat:Connect(function()
+        if antiGrabHardFreeze and hrp then
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+            hrp.CFrame = antiGrabRootCF
+        end
+    end)
+end
+
+local function antiGrabReconnect()
+    local char = Player.Character or Player.CharacterAdded:Wait()
+    local hum = char:WaitForChild("Humanoid")
+    local hrp = char:WaitForChild("HumanoidRootPart")
+    local fp = hrp:FindFirstChild("FirePlayerPart")
+    if fp then fp:Destroy() end
+    if antiGrabHumConn then
+        antiGrabHumConn:Disconnect()
+    end
+    antiGrabHumConn = hum.Changed:Connect(function(p)
+        if p == "Sit" and hum.Sit then
+            if not (hum.SeatPart and tostring(hum.SeatPart.Parent) == "CreatureBlobman") then
+                hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+                hum.Sit = false
+            end
+        end
+    end)
+end
+
+-- ============================================
+-- Part 9: Anti-Explosion and Other Functions
+-- ============================================
+
+local antiBlob1T = false
+local function antiBlob1F()
+    antiBlob1T = true
+    workspace.DescendantAdded:Connect(function(toy)
+        if toy.Name == "CreatureBlobman" and antiBlob1T then
+            toy.LeftDetector:Destroy()
+            toy.RightDetector:Destroy()
+        end
+    end)
+end
+
+local antiExplodeT = false
+local function antiExplodeF()
+    antiExplodeT = true
+    local char = Player.Character
+    if not char then return end
+    local hrp = char:WaitForChild("HumanoidRootPart")
+    workspace.ChildAdded:Connect(function(model)
+        if model.Name == "Part" and antiExplodeT then
+            local mag = (model.Position - hrp.Position).Magnitude
+            if mag <= 20 then
+                hrp.Anchored = true
+                wait(0.01)
+                while char["Right Arm"].RagdollLimbPart.CanCollide do
+                    wait(0.001)
+                end
+                hrp.Anchored = false
+            end
+        end
+    end)
+end
+
+local hookBurnConn
+local function hookBurn(char)
+    local hum = char:WaitForChild("Humanoid")
+    local hrp = char:WaitForChild("HumanoidRootPart")
+    char.PrimaryPart = hrp
+    if hookBurnConn then
+        hookBurnConn:Disconnect()
+    end
+    hookBurnConn = hum.FireDebounce.Changed:Connect(function(isBurning)
+        if isBurning then
+            local me = char
+            local oldCF = hrp.CFrame
+            local plots = workspace:FindFirstChild("Plots")
+            if plots and plots:FindFirstChild("Plot2") then
+                local plot2 = plots.Plot2
+                local barrier = plot2:FindFirstChild("Barrier")
+                local pb = barrier and barrier:FindFirstChild("PlotBarrier")
+                if pb and pb:IsA("BasePart") then
+                    local safeCF = pb.CFrame * CFrame.new(0, 6, 0)
+                    me:SetPrimaryPartCFrame(safeCF)
+                    task.wait(0.3)
+                    local firePart = me:FindFirstChild("FirePlayerPart", true)
+                    if firePart then
+                        for _, obj in ipairs(firePart:GetChildren()) do
+                            if obj:IsA("Sound") then obj:Stop() end
+                            if obj:IsA("Light") or obj:IsA("ParticleEmitter") then
+                                obj.Enabled = false
+                            end
+                        end
+                        if firePart:FindFirstChild("CanBurn") then
+                            firePart.CanBurn.Value = false
+                        end
+                        if hum:FindFirstChild("FireDebounce") then
+                            hum.FireDebounce.Value = false
+                        end
+                    end
+                    task.wait(0.6)
+                    if me and me.PrimaryPart then
+                        me:SetPrimaryPartCFrame(oldCF)
+                    end
+                end
+            end
+        end
+    end)
+end
+
+local antiVoidConn
+local VOID_THRESHOLD = -50
+local SAFE_HEIGHT = 100
+
+local antiStickyT = false
+local createGrabLineCopy, extendGrabLineCopy
+local grabFolder = ReplicatedStorage:FindFirstChild("GrabEvents")
+if grabFolder then
+    local originalCreate = grabFolder:FindFirstChild("CreateGrabLine")
+    local originalExtend = grabFolder:FindFirstChild("ExtendGrabLine")
+    if originalCreate then createGrabLineCopy = originalCreate:Clone() end
+    if originalExtend then extendGrabLineCopy = originalExtend:Clone() end
+end
+
+-- ============================================
+-- Part 10: Anti-Input Lag Variables
+-- ============================================
+
+local ToyList = {
+    ["Coconut"] = "FoodCoconut",
+    ["Banana"] = "FoodBanana",
+    ["Fries"] = "FoodFrenchFries",
+    ["MeatStick"] = "FoodMeatStick",
+    ["Poop"] = "PoopPile",
+    ["Donut"] = "FoodDonut",
+    ["Cake"] = "FoodCakePink",
+    ["Burger"] = "FoodHamburger",
+    ["Pizza"] = "FoodPizzaCheese",
+    ["Hotdog"] = "FoodHotdog",
+    ["Mushroom"] = "FoodMushroomPoison",
+    ["Banjo"] = "InstrumentGuitarBanjo",
+    ["Violin"] = "InstrumentGuitarViolin",
+    ["Ukulele"] = "InstrumentGuitarUkulele",
+    ["Sax"] = "InstrumentWoodwindSaxophone",
+    ["Vuvuzela"] = "InstrumentBrassVuvuzela",
+    ["Bongos"] = "InstrumentDrumBongos",
+    ["Mic"] = "InstrumentVoiceMicrophone",
+    ["Pepperoni"] = "FoodPizzaPepperoni",
+    ["Piano"] = "InstrumentPianoMelodica",
+    ["Bread"] = "FoodBread",
+    ["Egg"] = "FoodDippyEgg",
+    ["Mayo"] = "FoodMayonnaise",
+    ["WhiteMug"] = "CupMugWhite",
+    ["Ocarina"] = "InstrumentWoodwindOcarina",
+    ["SparklePoop"] = "PoopPileSparkle",
+    ["BrownMug"] = "CupMugBrown",
+    ["Trumpet"] = "InstrumentBrassTrumpet",
+    ["Snare"] = "InstrumentDrumSnare",
+}
+
+local DropdownValues = {}
+for shortName, _ in pairs(ToyList) do
+    table.insert(DropdownValues, shortName)
+end
+table.sort(DropdownValues)
+local SelectedToy = ToyList[DropdownValues[1]]
+
+-- ============================================
+-- Part 11: ESP Variables
+-- ============================================
+
+local espEnabled = false
+local espBoxes = {}
+local targetNames = {
+    "partesp",
+    "playercharacterlocationdetector"
+}
+
+local function IsTarget(obj)
+    if not obj:IsA("BasePart") then return false end
+    for _, name in ipairs(targetNames) do
+        if string.lower(obj.Name) == string.lower(name) then
+            return true
+        end
+    end
+    return false
+end
+
+local function AddBoxESP(obj)
+    if espBoxes[obj] then return end
+    local box = Instance.new("BoxHandleAdornment")
+    box.Adornee = obj
+    box.AlwaysOnTop = true
+    box.ZIndex = 5
+    box.Color3 = Color3.fromRGB(255, 255, 255)
+    box.Transparency = 0.5
+    box.Size = obj.Size
+    box.Parent = game.CoreGui
+    espBoxes[obj] = box
+    obj.AncestryChanged:Connect(function(_, parent)
+        if not parent and espBoxes[obj] then
+            espBoxes[obj]:Destroy()
+            espBoxes[obj] = nil
+        end
+    end)
+end
+
+local function RemoveAllBoxes()
+    for obj, box in pairs(espBoxes) do
+        if box then box:Destroy() end
+    end
+    espBoxes = {}
+end
+
+local function Scan()
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if espEnabled and IsTarget(obj) then
+            AddBoxESP(obj)
+        end
+    end
+end
+
+-- ============================================
+-- Part 12: Triggerbot Variables
+-- ============================================
+
+local Triggerbot = {
+    Enabled = false,
+    Connection = nil,
+    canGrab = true,
+    maxDistance = 20,
+    preGrabDelay = 0.00001,
+    postGrabDelay = 0.05,
+    lastTarget = nil,
+    lastHitTime = 0,
+    targetMemoryDuration = 0.1,
+    checkThrottle = 0.008,
+    lastCheck = 0
+}
+
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+function Triggerbot:GetTarget()
+    local c = Player.Character
+    if not c or not c:FindFirstChild("HumanoidRootPart") then return end
+    if Workspace:FindFirstChild("GrabParts") then return end
+    local origin, dir = Camera.CFrame.Position, Camera.CFrame.LookVector
+    rayParams.FilterDescendantsInstances = { c, Workspace.Terrain }
+    local result = Workspace:Raycast(origin, dir * 1000, rayParams)
+    if not result then
+        local dirs = {
+            dir,
+            (dir + Vector3.new(0, 0.075, 0)).Unit,
+            (dir - Vector3.new(0, 0.075, 0)).Unit
+        }
+        for _, d in ipairs(dirs) do
+            result = Workspace:Raycast(origin, d * 1000, rayParams)
+            if result then break end
+        end
+    end
+    if not result then return end
+    local hit = result.Instance
+    local model = hit:FindFirstAncestorOfClass("Model")
+    if not model or not model:FindFirstChildOfClass("Humanoid") or model == c then return end
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    if hum.Health <= 0 then return end
+    local root = model:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local dist = (c.HumanoidRootPart.Position - root.Position).Magnitude
+    if dist > self.maxDistance then return end
+    return model
+end
+
+function Triggerbot:OnHeartbeat()
+    if not self.Enabled or not self.canGrab then return end
+    if UserInputService:GetFocusedTextBox() then return end
+    if tick() - self.lastCheck < self.checkThrottle then return end
+    self.lastCheck = tick()
+    local t = self:GetTarget()
+    if t then
+        self.lastTarget = t
+        self.lastHitTime = tick()
+    elseif self.lastTarget and tick() - self.lastHitTime > self.targetMemoryDuration then
+        self.lastTarget = nil
+    end
+    local c = Player.Character
+    local root = self.lastTarget and self.lastTarget:FindFirstChild("HumanoidRootPart")
+    if not (self.lastTarget and c and c:FindFirstChild("HumanoidRootPart") and root) then return end
+    if (c.HumanoidRootPart.Position - root.Position).Magnitude > self.maxDistance then
+        self.lastTarget = nil
+        return
+    end
+    if self.lastTarget then
+        self.canGrab = false
+        task.spawn(function()
+            task.wait(self.preGrabDelay)
+            pcall(mouse1press)
+            local t0 = tick()
+            repeat
+                task.wait(0.02)
+            until not Workspace:FindFirstChild("GrabParts") or tick() - t0 > 1.6
+            task.wait(self.postGrabDelay)
+            self.canGrab = true
+            self.lastTarget = nil
+        end)
+    end
+end
+
+-- ============================================
+-- Part 13: General Variables
+-- ============================================
+
+local oldProperties = {}
+local tpActive = false
+local spinningConnection
+local spinSpeed = 5
+local infJump = false
+local autoResetEnabled = false
+local _G = _G or {}
+_G.strength = 750
+_G.MassLessGrab = false
+_G.MLSense = 200
+_G.MLConn = nil
+_G.PacketLagActive = false
+_G.ShurikenAntiKick = false
+_G.AntiInputLag = false
+_G.DreamyNightEffects = nil
+local PacketSpamAmount = 100
+local strengthConnection
+local killGrabEnabled = false
+local notifyActive = false
+local notifyConnection = nil
+local heartHighRun = false
+local heartConnection = nil
+local heartToy = nil
+local follow = false
+local fakeLagConn
+
+local blobMasterSwitch = false
+local blobFlyActive = false
+local blobFlySpeed = 100
+local bvInstance = nil
+local bgInstance = nil
+
+-- ============================================
+-- Part 14: Anti-Kick (Shuriken) Functions
+-- ============================================
+
+local function ClearKunai()
+    local plr = game.Players.LocalPlayer
+    local inv = workspace:FindFirstChild(plr.Name .. "SpawnedInToys")
+    local destroyrem = game.ReplicatedStorage:FindFirstChild("MenuToys") and game.ReplicatedStorage.MenuToys:FindFirstChild("DestroyToy")
+    if inv and destroyrem then
+        for _, v in pairs(inv:GetChildren()) do
+            if v.Name == "AntiKick" or v.Name == "NinjaShuriken" then
+                pcall(function()
+                    destroyrem:FireServer(v)
+                end)
+            end
+        end
+    end
+end
+
+-- ============================================
+-- Part 15: Send Message Function
+-- ============================================
+
+local function sendHubLoadedMessage()
+    local message = " Recafix Client v1.0 | Loaded Successfully. "
+    local sent = false
+    pcall(function()
+        local chatEvents = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+        if chatEvents then
+            local say = chatEvents:FindFirstChild("SayMessageRequest")
+            if say and typeof(say.FireServer) == "function" then
+                say:FireServer(message, "All")
+                sent = true
+            end
+        end
+    end)
+    if not sent then
+        pcall(function()
+            StarterGui:SetCore("ChatMakeSystemMessage", {
+                Text = message;
+                Color = Color3.fromRGB(0, 255, 170);
+                Font = Enum.Font.SourceSansBold;
+                FontSize = Enum.FontSize.Size18;
+            })
+        end)
+    end
+end
+
+task.spawn(function()
+    task.wait(1)
+    sendHubLoadedMessage()
+end)
+
+-- ============================================
+-- Part 16: Blobman Fly Function
+-- ============================================
+
+local function GetBlobRoot()
+    local char = Player.Character
+    local hum = char and char:FindFirstChild("Humanoid")
+    if hum and hum.SeatPart and hum.SeatPart.Parent and hum.SeatPart.Parent.Name == "CreatureBlobman" then
+        return hum.SeatPart.Parent:FindFirstChild("HumanoidRootPart") or hum.SeatPart.Parent.PrimaryPart
+    end
+    local folder = workspace:FindFirstChild(Player.Name .. "SpawnedInToys")
+    if folder then
+        local blob = folder:FindFirstChild("CreatureBlobman")
+        if blob then
+            return blob:FindFirstChild("HumanoidRootPart") or blob.PrimaryPart
+        end
+    end
+    return nil
+end
+
+-- ============================================
+-- Part 17: UFO Shuriken Function
+-- ============================================
+
+local AllowedItems = {
+    FoodHamburger = true,
+    FoodCoconut = true,
+    FoodPizzaCheese = true,
+    FoodPizzaPepperoni = true,
+    FoodHotdog = true,
+    FoodMushroomPoison = true,
+    FoodBread = true,
+    FoodDippyEgg = true,
+    FoodMayonnaise = true,
+    FoodFrenchFries = true,
+    FoodMeatStick = true,
+    FoodDonut = true,
+    FoodCakePink = true,
+    InstrumentGuitarBanjo = true,
+    InstrumentGuitarViolin = true,
+    InstrumentGuitarUkulele = true,
+    InstrumentWoodwindSaxophone = true,
+    InstrumentWoodwindOcarina = true,
+    InstrumentBrassVuvuzelaQwizik = true,
+    InstrumentBrassTrumpet = true,
+    InstrumentDrumBongos = true,
+    InstrumentDrumSnare = true,
+    InstrumentPianoMelodica = true,
+    InstrumentVoiceMicrophone = true,
+    CupMugWhite = true,
+    CupMugBrown = true,
+    PoopPile = true,
+    PoopPileSparkle = true,
+}
+
+-- ============================================
+-- Part 18: Animation Functions
+-- ============================================
+
+local Animations = {
+    ["Crazy"] = "rbxassetid://248263260",
+    ["Insane"] = "rbxassetid://35654637",
+    ["Collapse"] = "rbxassetid://35154961",
+    ["Zombie"] = "rbxassetid://33796059",
+}
+
+local animEnabled = false
+local currentTrack = nil
+local selectedAnimName = "Crazy"
+local selectedKey = Enum.KeyCode.Q
+
+local function playAnimation()
+    local char = Player.Character or Player.CharacterAdded:Wait()
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = hum
+    end
+    if currentTrack then
+        currentTrack:Stop()
+        currentTrack = nil
+    end
+    local anim = Instance.new("Animation")
+    anim.AnimationId = Animations[selectedAnimName]
+    currentTrack = animator:LoadAnimation(anim)
+    currentTrack.Priority = Enum.AnimationPriority.Action
+    currentTrack.Looped = true
+    currentTrack:Play()
+    task.spawn(function()
+        while animEnabled and currentTrack do
+            if currentTrack.TimePosition > 0.9 then
+                currentTrack.TimePosition = 0.3
+            end
+            task.wait(0.05)
+        end
+    end)
+end
+
+local function stopAnimation()
+    if currentTrack then
+        currentTrack:Stop()
+        currentTrack = nil
+    end
+end
+
+-- ============================================
+-- Part 19: Jerk Off Function
+-- ============================================
+
+local playJerkOffActive = false
+local jerkOffAnimTrack = nil
+local jerkOffAnimId = "rbxassetid://168268306"
+
+local function startJerkOff()
+    local plr = Players.LocalPlayer
+    local char = plr.Character or plr.CharacterAdded:Wait()
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = hum
+    end
+    local anim = Instance.new("Animation")
+    anim.AnimationId = jerkOffAnimId
+    jerkOffAnimTrack = animator:LoadAnimation(anim)
+    jerkOffAnimTrack.Priority = Enum.AnimationPriority.Action
+    jerkOffAnimTrack:Play()
+    task.spawn(function()
+        while playJerkOffActive do
+            task.wait(0.1)
+            if jerkOffAnimTrack and jerkOffAnimTrack.IsPlaying then
+                jerkOffAnimTrack.TimePosition = 0.3
+            end
+        end
+    end)
+end
+
+local function stopJerkOff()
+    if jerkOffAnimTrack then
+        jerkOffAnimTrack:Stop()
+        jerkOffAnimTrack = nil
+    end
+end
+
+-- ============================================
+-- Part 20: Bang Function
+-- ============================================
+
+local playBangActive = false
+local bangAnimTrack = nil
+local bangAnimId = "rbxassetid://148840371"
+local bangSpeed = 10
+
+local function startBang()
+    local plr = Players.LocalPlayer
+    local char = plr.Character or plr.CharacterAdded:Wait()
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = hum
+    end
+    local anim = Instance.new("Animation")
+    anim.AnimationId = bangAnimId
+    bangAnimTrack = animator:LoadAnimation(anim)
+    bangAnimTrack.Priority = Enum.AnimationPriority.Action
+    bangAnimTrack:Play()
+    bangAnimTrack:AdjustSpeed(bangSpeed)
+    task.spawn(function()
+        while playBangActive do
+            task.wait(0.1)
+            if bangAnimTrack and bangAnimTrack.IsPlaying then
+                bangAnimTrack.TimePosition = 0.1
+            end
+        end
+    end)
+end
+
+local function stopBang()
+    if bangAnimTrack then
+        bangAnimTrack:Stop()
+        bangAnimTrack = nil
+    end
+end
+
+-- ============================================
+-- Part 21: Kick Notify Functions
+-- ============================================
+
+local function playKickSound()
+    local s = Instance.new("Sound")
+    s.SoundId = "rbxassetid://79150789336480"
+    s.Volume = 5
+    s.PlayOnRemove = true
+    s.Parent = game:GetService("SoundService")
+    s:Destroy()
+end
+
+local function notifyKick(displayName, username)
+    Library:Notify({
+        Title = "Recafix Client",
+        Description = displayName .. " (" .. username .. ") has been kicked",
+        Time = 6,
+    })
+end
+
+-- ============================================
+-- Part 22: Black Hole Detection
+-- ============================================
+
+local variants = {
+    "BlackHole",
+    "Black_Hole",
+    "Blackhole",
+    "Black-Hole",
+    "BHole",
+    "BH",
+    "VoidHole",
+    "Void",
+    "VoidSphere",
+    "DarkHole",
+    "DarkSphere",
+    "DarkOrb",
+    "G
